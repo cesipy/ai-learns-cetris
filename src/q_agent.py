@@ -562,20 +562,12 @@ class Agent:
 
 
     def _save_model(self, suffix: Optional[str]=None):
-        if USE_LR_SCHEDULER:
-            torch.save({
-                'model_state_dict': self.model.state_dict(),
-                'optimizer_state_dict': self.optimizer.state_dict(),
-                'epsilon': self.epsilon,
-            #}, f"{MODEL_NAME}-{suffix}.pt")
-            }, f"{MODEL_NAME}-{1}.pt")
-        else:
-            torch.save({
-                'model_state_dict': self.model.state_dict(),
-                'optimizer_state_dict': self.optimizer.state_dict(),
-                'epsilon': self.epsilon,
-            #}, f"{MODEL_NAME}-{suffix}.pt")
-            }, f"{MODEL_NAME}-{1}.pt")
+        checkpoint = {
+            'model_state_dict': self.model.state_dict(),
+            'optimizer_state_dict': self.optimizer.state_dict(),
+            'epsilon': self.epsilon,
+        }
+        torch.save(checkpoint, f"{MODEL_NAME}-{suffix}.pt")
 
     def _load_model(self):
         checkpoint = torch.load(f"{MODEL_NAME}.pt", map_location=device)

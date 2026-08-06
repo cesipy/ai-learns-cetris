@@ -1,18 +1,29 @@
 #include "tetris.hpp"
 #include <thread>
+#include <cstdlib>
 
 /*  ------------------------------  */
 
+bool RENDER = true;
 
 int main (int argc, char* argv[])
 {
+    const char* render_env = std::getenv("TETRIS_RENDER");
+    if (render_env != nullptr && std::string(render_env) == "0")
+    {
+        RENDER = false;
+    }
+
     Logger("starting tetris code");
-    initscr();
-    noecho();
-    resize_term(BOARD_HEIGHT,  BOARD_WIDTH-4);
-    timeout(0);
-    curs_set(0);
-    keypad(stdscr, TRUE);       // allow  arrow keys
+    if (RENDER)
+    {
+        initscr();
+        noecho();
+        resize_term(BOARD_HEIGHT,  BOARD_WIDTH-4);
+        timeout(0);
+        curs_set(0);
+        keypad(stdscr, TRUE);       // allow  arrow keys
+    }
 
     //start_color();
 
@@ -72,14 +83,17 @@ int main (int argc, char* argv[])
         iterations--;
 
         // reset the terminal
-        endwin();
-        refresh();
-        initscr();
-        noecho();
-        resize_term(BOARD_HEIGHT, BOARD_WIDTH-4);
-        timeout(0);
-        curs_set(0);
-        keypad(stdscr, TRUE);
+        if (RENDER)
+        {
+            endwin();
+            refresh();
+            initscr();
+            noecho();
+            resize_term(BOARD_HEIGHT, BOARD_WIDTH-4);
+            timeout(0);
+            curs_set(0);
+            keypad(stdscr, TRUE);
+        }
     }
 
     // send closing message to fifo_states
@@ -87,7 +101,10 @@ int main (int argc, char* argv[])
 
     clean_up_named_pipes(communication);
     delete communication;
-    endwin();
+    if (RENDER)
+    {
+        endwin();
+    }
 
     return EXIT_SUCCESS;
 }

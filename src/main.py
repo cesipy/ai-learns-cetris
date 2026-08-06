@@ -32,7 +32,9 @@ def main():
         #import AFTER init
         import subprocess as sub
         tetris_command = config.TETRIS_COMMAND
-        status = sub.call(tetris_command)
+        env = os.environ.copy()
+        env["TETRIS_RENDER"] = "1" if config.RENDER else "0"
+        status = sub.call(tetris_command, env=env)
         logger.log(f"parent process(tetris) exited with code: {status}")
 
         training_process.join()

@@ -79,7 +79,17 @@ class State:
         column_holes = self.get_holes_column_wise()
         column_height = self.get_heights_column_wise()
 
-        return np.stack([column_holes, column_height])   # (2, board_width)
+        # global board features that were computed in __init__ but previously
+        # never made it into the model input
+        global_features = np.array([
+            self.wells,
+            self.row_transitions,
+            self.column_transitions,
+            self.landing_height,
+            self.get_height_variance(),
+        ], dtype=np.float32)
+
+        return np.concatenate([column_holes, column_height, global_features])   # (2*board_width + 5,)
 
 
     def is_state_game_over(self)-> bool:

@@ -6,6 +6,10 @@ import torch
 
 logger = SimpleLogger()
 
+# per-column holes + per-column heights + wells, row_transitions, column_transitions,
+# landing_height, height_variance (see State.get_column_features)
+FEATURE_VECTOR_SIZE = 2 * BOARD_WIDTH + 5
+
 
 class DB_CNN(nn.Module):
     def __init__(self,num_actions: int, simple_cnn=False):      # sinmple cnn is currently only placeholder
@@ -33,9 +37,15 @@ class DB_CNN(nn.Module):
             nn.Linear(16, 32),
             nn.ReLU()
         )
+        self.feature_fc = nn.Sequential(
+            nn.Linear(FEATURE_VECTOR_SIZE, 64),
+            nn.ReLU(),
+            nn.Linear(64, 32),
+            nn.ReLU()
+        )
         # Feature processing
         self.fc = nn.Sequential(
-            nn.Linear(64*(BOARD_HEIGHT//2)*(BOARD_WIDTH//2)*2 + 32, 256),
+            nn.Linear(64*(BOARD_HEIGHT//2)*(BOARD_WIDTH//2)*2 + 32 + 32, 256),
             nn.ReLU(),
             nn.Linear(256, 128),
             #nn.BatchNorm1d(128),
@@ -56,7 +66,9 @@ class DB_CNN(nn.Module):
         embedded_piece = self.piece_embed(piece_type_indices)
         embedded_piece = self.piece_fc(embedded_piece)
 
-        combined = torch.cat([x_conv, embedded_piece], dim=1)
+        embedded_features = self.feature_fc(column_features)
+
+        combined = torch.cat([x_conv, embedded_piece, embedded_features], dim=1)
 
         result = self.fc(combined)
         return result
@@ -91,7 +103,7 @@ class CNN(nn.Module):
             conv_output_height = BOARD_HEIGHT
             conv_output_width = BOARD_WIDTH
             cov_output_size = 64 * conv_output_height * conv_output_width
-            column_feature_size = BOARD_WIDTH * 2      # as we have two column features: height, holes
+            column_feature_size = FEATURE_VECTOR_SIZE      # per-column height/holes + global board features
             #cov_output_size = 64* BOARD_HEIGHT * BOARD_WIDTH       # current board dimensions, maybe change that.
             piece_type_size = NUMBER_OF_PIECES
 
@@ -104,7 +116,7 @@ class CNN(nn.Module):
             )
 
             self.column_fc = nn.Sequential(
-                nn.Linear(BOARD_WIDTH*2, 32), #2 featuires per column
+                nn.Linear(column_feature_size, 32),
                 nn.ReLU()
             )
         #     self.column_net = nn.Sequential(
@@ -216,7 +228,7 @@ class CNN(nn.Module):
             pieces = self.piece_embed(piece_type_indices)  # Now 2D: [batch, 16]
             pieces = self.piece_fc(pieces)  # [batch, 32]
 
-            column_features = column_features.view(-1, BOARD_WIDTH*2)
+            column_features = column_features.view(-1, FEATURE_VECTOR_SIZE)
             column_features = self.column_fc(column_features)
 
 

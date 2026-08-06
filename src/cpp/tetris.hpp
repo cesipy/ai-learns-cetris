@@ -42,6 +42,11 @@
 
 /* ----------------------------------------------------------- */
 
+// when false, all ncurses rendering (window drawing, doupdate, keyboard
+// polling) is skipped. Set via env var TETRIS_RENDER=0 for headless training,
+// where drawing every tick to the terminal is the main throughput bottleneck.
+extern bool RENDER;
+
 enum type {
     O, I, J, L, T, S, Z,  initial // initial only for the first initialization
 };

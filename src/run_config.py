@@ -59,15 +59,21 @@ COMMUNICATION_TIME_OUT = 45.0
 
 
 # from main file:
-# default value should be (350/5000), how much to sleep between the communication with c++
-SLEEPTIME = 0.2
+# throttle between comm steps with c++. Was 0.2s - unnecessary, since both sides talk over
+# BLOCKING pipe reads (see communication.py/communication.cpp), so nothing needs artificial
+# pacing to stay in sync. At ~40 steps/episode, 0.2s/step was ~8s of pure idle time per episode.
+SLEEPTIME = 0.0
 # sleeptime between multiple epochs
-INTER_ROUND_SLEEP_TIME = 0.2
+INTER_ROUND_SLEEP_TIME = 0.0
 ITERATIONS = 100000   # temp
 POSSIBLE_NUMBER_STEPS = 4
 
 LOAD_MODEL = True          # load model?
 LOAD_EPSILON = 0.001         # what initial epsilon to use when loading
+
+RENDER = True               # draw the ncurses board while playing. Set to False during
+                             # training runs - rendering every tick is the main throughput
+                             # bottleneck, disabling it lets far more games run per hour.
 
 
 # files ideosyncratic to the neural network

@@ -151,11 +151,7 @@ class TetrisExpert:
         """based on current state, the action is performed and the resulting state is returned"""
         current_board = np.copy(state.game_board)
 
-        piece_positions = []
-        for i in range(len(current_board)):
-            for j in range(len(current_board[0])):
-                if current_board[i][j]== 2:     # falling piece
-                    piece_positions.append((i,j))
+        piece_positions = [tuple(p) for p in np.argwhere(current_board == 2)]
 
         if not piece_positions:
             # no falling positions??
@@ -215,9 +211,7 @@ class TetrisExpert:
         new_board = np.copy(board)
 
         # Find all current falling piece positions
-        piece_positions = [(i, j) for i in range(len(board))
-                          for j in range(len(board[0]))
-                          if board[i][j] == 2]
+        piece_positions = [tuple(p) for p in np.argwhere(board == 2)]
 
         if not piece_positions:
             return new_board
@@ -264,9 +258,7 @@ class TetrisExpert:
         mid_row, mid_col = state.middle_point
 
         #current falling piece positions
-        piece_positions = [(i, j) for i in range(len(board))
-                        for j in range(len(board[i]))
-                        if board[i][j] == 2]
+        piece_positions = [tuple(p) for p in np.argwhere(board == 2)]
 
         if not piece_positions:
             return board
@@ -302,46 +294,44 @@ class TetrisExpert:
         return board
 
     def _gravity(self, board: np.ndarray) -> np.ndarray:
-        """Apply gravity to the falling piece until it lands"""
+        """
+        Apply gravity to the falling piece until it lands.
+
+        Computes the hard-drop distance directly (per-column distance to the
+        nearest obstruction below the piece's lowest cell in that column) instead
+        of stepping the piece down one row at a time with a full board rescan on
+        every step - the old version rescanned all 280 cells up to ~28 times per
+        candidate action, which dominated TetrisExpert's per-decision cost.
+        """
         current_board = np.copy(board)
+        rows, cols = current_board.shape
 
-        while True:
-            piece_positions = []
-            for i in range(len(current_board)):
-                for j in range(len(current_board[0])):
-                    if current_board[i][j] == 2:
-                        piece_positions.append((i,j))
+        piece_positions = [tuple(p) for p in np.argwhere(current_board == 2)]
+        if not piece_positions:
+            return current_board
 
-            if not piece_positions:
-                return current_board
+        # lowest occupied row per column - that's the cell that will hit an
+        # obstruction first in that column
+        lowest_per_col = {}
+        for i, j in piece_positions:
+            if j not in lowest_per_col or i > lowest_per_col[j]:
+                lowest_per_col[j] = i
 
-            can_move = True
-            for i, j in piece_positions:
-                if i == len(current_board) - 1:  # Reached bottom
-                    can_move = False
+        max_drop = rows
+        for j, lowest_i in lowest_per_col.items():
+            drop = (rows - 1) - lowest_i   # distance to the floor
+            for i in range(lowest_i + 1, rows):
+                if current_board[i][j] == 1:
+                    drop = i - lowest_i - 1
                     break
-                if current_board[i + 1][j] == 1:  # Would hit placed piece
-                    can_move = False
-                    break
+            max_drop = min(max_drop, drop)
 
-            if not can_move:
-                # convert falliung to normal cells
-                for i, j in piece_positions:
-                    current_board[i][j] = 1
-                return current_board
+        for i, j in piece_positions:
+            current_board[i][j] = 0
+        for i, j in piece_positions:
+            current_board[i + max_drop][j] = 1   # lands as a fixed cell
 
-            # Move all pieces down one step
-            new_board = np.copy(current_board)
-
-            for i, j in piece_positions:
-                new_board[i][j] = 0
-
-            for i, j in piece_positions:
-                new_board[i + 1][j] = 2
-
-            current_board = new_board
-            #if LOGGING:
-                #logger.log(f"gravity board: \n{current_board}")
+        return current_board
 
 
 

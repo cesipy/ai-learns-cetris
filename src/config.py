@@ -39,7 +39,7 @@ MIN_LEARNING_RATE = 5e-6
 WARMUP_STEPS  = 700      # for LR scheduling
 MAX_STEPS     = 3000     # for lr scheduling
 BATCH_SIZE    =  128
-COUNTER       = 40000     #when to perform batch training, in running really large
+COUNTER       = 5000     #when to perform batch training, in running really large
 EPOCHS        = 3   # how often to iterate over samples
 NUM_BATCHES   = 50  # when counter is reached, how many random batches are chosen from memory
 
@@ -59,15 +59,21 @@ COMMUNICATION_TIME_OUT = 45.0
 
 
 # from main file:
-# default value should be (350/5000), how much to sleep between the communication with c++
-SLEEPTIME = 0.2
+# throttle between comm steps with c++. Was 0.2s - unnecessary, since both sides talk over
+# BLOCKING pipe reads (see communication.py/communication.cpp), so nothing needs artificial
+# pacing to stay in sync. At ~40 steps/episode, 0.2s/step was ~8s of pure idle time per episode.
+SLEEPTIME = 0.0
 # sleeptime between multiple epochs
-INTER_ROUND_SLEEP_TIME = 0.2
+INTER_ROUND_SLEEP_TIME = 0.0
 ITERATIONS = 100000   # temp
 POSSIBLE_NUMBER_STEPS = 4
 
-LOAD_MODEL = True          # load model?
-LOAD_EPSILON = 0.001         # what initial epsilon to use when loading
+LOAD_MODEL = False          # load model?
+LOAD_EPSILON = 0.61         # what initial epsilon to use when loading
+
+RENDER = False               # draw the ncurses board while playing. Set to False during
+                             # training runs - rendering every tick is the main throughput
+                             # bottleneck, disabling it lets far more games run per hour.
 
 
 # files ideosyncratic to the neural network
@@ -81,7 +87,7 @@ SIMPLE_CNN = True       # want to use the simple cnn => True
 
 #q agent stuff
 # ---------------------------------
-ONLY_TRAINING = False           # only training, no pretraining with expert
+ONLY_TRAINING = True           # only training, no pretraining with expert
 IMITATION_COLLECTOR = False
 
 USE_LR_SCHEDULER =True
@@ -102,7 +108,7 @@ IMITATION_LEARNING_BATCH_SIZE = 64
 IMITATION_LEARNING_EPOCHS = 5
 
 # NOTE: in modelname remove .pt form model.pt - is automatically inserted.
-MODEL_NAME = "../models/trained_7_pieces_80-avg"  # where are models saved? (for e.g. checkpointing )
+MODEL_NAME = "../models/trained_7_pieces_with_add_features-1.pt"  # where are models saved? (for e.g. checkpointing )
 MEMORY_PATH = "../res/precollected-memory/memory.pkl"   # where to collect mem
 
 # placeholder for the pretraining. currently not used, as it would require real examles.

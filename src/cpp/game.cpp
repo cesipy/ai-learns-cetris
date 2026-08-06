@@ -2,10 +2,13 @@
 
 void initialize_game(Game* g)
 {
-    init_colors();      // initialize color pairs
+    if (RENDER)
+    {
+        init_colors();      // initialize color pairs
 
-    WINDOW* board = newwin(g->rows, g->cols, 0, 0);
-    g->win = board;
+        WINDOW* board = newwin(g->rows, g->cols, 0, 0);
+        g->win = board;
+    }
 
     game_init(g, BOARD_HEIGHT, BOARD_WIDTH); // initialize the board struct and all its members
 }
@@ -50,9 +53,12 @@ int main_loop(Game* g)
         }
 
         manage_full_lines(g);
-        display_board(g);
 
-        display_score(g);
+        if (RENDER)
+        {
+            display_board(g);
+            display_score(g);
+        }
 
         // update position if a falling piece aka gravity
         // difficulty gets updated in manage_full_lines(    )
@@ -60,8 +66,11 @@ int main_loop(Game* g)
             gravity(g);
         }
 
-        doupdate();             // update all windows
-        usleep(SLEEP_TIME);     // sleep for a bit
+        if (RENDER)
+        {
+            doupdate();             // update all windows
+            usleep(SLEEP_TIME);     // sleep for a bit
+        }
         tick++;
 
         int game_state = check_game_state(g);
@@ -136,6 +145,11 @@ void display_board(Game* g)
 
 int check_input(Game* g)
 {
+    if (!RENDER)
+    {
+        return 1;    // no keyboard to poll headless; 'q'-to-quit is a manual-play feature only
+    }
+
     int input = getch();
     // check for 'q' to quit the g
     if (input=='q') {return 0;}
