@@ -529,14 +529,26 @@ class Agent:
                 column_features=states_column_features
             )
 
-            next_qs = self.target_model(
-                x=next_states_game_board,
-                piece_type=next_piece_types,
-                column_features=next_states_column_features
-            )
+            # Double DQN: online model picks the best next action, target model only
+            # scores it. Using the target model for both (vanilla DQN) lets any
+            # overestimation noise in the target net get selected by max() and
+            # bootstrapped straight into the target, compounding across bursts.
+            with torch.no_grad():
+                next_qs_online = self.model(
+                    x=next_states_game_board,
+                    piece_type=next_piece_types,
+                    column_features=next_states_column_features
+                )
+                best_next_actions = next_qs_online.argmax(1)
 
-            max_next_q = next_qs.max(1)[0]
-            target_qs = rewards + (self.discount_factor * max_next_q)
+                next_qs_target = self.target_model(
+                    x=next_states_game_board,
+                    piece_type=next_piece_types,
+                    column_features=next_states_column_features
+                )
+                max_next_q = next_qs_target.gather(1, best_next_actions.unsqueeze(1)).squeeze(1)
+
+                target_qs = rewards + (self.discount_factor * max_next_q)
 
             q_values = current_qs.gather(1, actions.unsqueeze(1)).squeeze(1)
 

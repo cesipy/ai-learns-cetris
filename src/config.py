@@ -39,8 +39,8 @@ MIN_LEARNING_RATE = 5e-6
 WARMUP_STEPS  = 700      # for LR scheduling
 MAX_STEPS     = 3000     # for lr scheduling
 BATCH_SIZE    =  128
-COUNTER       = 5000     #when to perform batch training, in running really large
-EPOCHS        = 3   # how often to iterate over samples
+COUNTER       = 12000     #when to perform batch training, in running really large
+EPOCHS        = 1   # how often to iterate over samples
 NUM_BATCHES   = 50  # when counter is reached, how many random batches are chosen from memory
 
 
@@ -97,7 +97,7 @@ USE_LR_SCHEDULER =True
 MEMORY_MAXLEN        = 75000
 MEMORY_EXPERT_MAXLEN = 6000
 # biases for sampling from memory
-USE_REWARD_BIAS  = True    # favor best reward-samples in memory
+USE_REWARD_BIAS  = False    # favor best reward-samples in memory
 USE_RECENCY_BIAS = False    # favor recently collected samplses (partially unifromly)
 REWARD_TEMPERATURE = 0.5    # if 0 - uniform, if 1 strong bias
 
@@ -108,7 +108,7 @@ IMITATION_LEARNING_BATCH_SIZE = 64
 IMITATION_LEARNING_EPOCHS = 5
 
 # NOTE: in modelname remove .pt form model.pt - is automatically inserted.
-MODEL_NAME = "../models/trained_7_pieces_with_add_features-1.pt"  # where are models saved? (for e.g. checkpointing )
+MODEL_NAME = "../models/trained_7_pieces_with_add_features-1.pt-195000.pt"  # where are models saved? (for e.g. checkpointing )
 MEMORY_PATH = "../res/precollected-memory/memory.pkl"   # where to collect mem
 
 # placeholder for the pretraining. currently not used, as it would require real examles.
