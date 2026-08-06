@@ -31,11 +31,11 @@ os.chdir(SRC_DIR)
 logger = SimpleLogger()
 
 def child_function():
-    
+
     logger.log(log_config_variables())
-    
+
     #currently all of this code is a bit messy with all the sub functions
-    # only copied all the code directly from the main, to adapt it to the 
+    # only copied all the code directly from the main, to adapt it to the
     # transition from forking to mp.Process
     # consider refactoring
     game = Game()
@@ -46,7 +46,7 @@ def child_function():
         game_board = []
         row = []
         number_buffer = ""  # to collect digits for multi-digit numbers
-        
+
         first_numbers = []
         comma_count = 0
         i = 0
@@ -58,7 +58,7 @@ def child_function():
             else:
                 number_buffer += state_string[i]
             i += 1
-        
+
         # process the game board
         for char in state_string[i:]:
             if char == ",":
@@ -66,30 +66,30 @@ def child_function():
                 row = []
             else:
                 row.append(int(char))
-                
+
         lines_cleared = first_numbers[0]  # Now this will be the full number
         piece_type = first_numbers[1]
         middle_p_x = first_numbers[2]
         middle_p_y = first_numbers[3]
-        
+
         game_board = game_board[:]     # already have metadata handled
-        
+
         #logger.log(f"in parse_state:lines_cleared: {lines_cleared}")
-        
+
         if LOGGING:
             logger.log(f"game board: {game_board}")
             logger.log(f"lines cleared: {lines_cleared}")
-        
+
         state = State(
-            game_board=game_board, 
-            lines_cleared=lines_cleared, 
-            piece_type=piece_type, 
-            piece_count=piece_count, 
+            game_board=game_board,
+            lines_cleared=lines_cleared,
+            piece_type=piece_type,
+            piece_count=piece_count,
             middle_point=(middle_p_x, middle_p_y))
-        
+
         if game.lines_cleared_current_epoch < lines_cleared:
             game.lines_cleared_current_epoch = lines_cleared
-        
+
         return state
 
 
@@ -115,7 +115,7 @@ def child_function():
                 -18: (-5,2),  # -5right-rotate2
                 -17: (-5,3),  # -5right-rotate3
                 -16: (-4,0),  # -4right-rotate0
-                -15: (-4,1),  # -4right-rotate1 
+                -15: (-4,1),  # -4right-rotate1
                 -14: (-4,2),  # -4right-rotate2
                 -13: (-4,3),  # -4right-rotate3
                 -12: (-3,0),  # -3right-rotate0
@@ -159,10 +159,10 @@ def child_function():
 
         action = action_mapping[control]
         #logger.log(f"control in parse_control: {control}, action string: {action}")
-        
+
         new_rel_position =action[0]
         rotation         =action[1]
-        
+
         control = f"{new_rel_position},{rotation}"
         #logger.log(f"control after parsing in parse_control: {control}")
         return control
@@ -184,16 +184,16 @@ def child_function():
         mu, sigma = 0, 2
         random_rotate = abs(generate_random_normal_number(mu, sigma))
         should_rotate = 1 if random_rotate else 0
-        control = f"{random_number},{should_rotate}"    
+        control = f"{random_number},{should_rotate}"
         return control
 
 
     def init() -> Metadata:
         try:
             fd_controls = os.open(FIFO_CONTROLS, os.O_WRONLY)
-            
-            # named pipes are created in c++. 
-            # they are created with mkfifo and then have to be opend by bothends. 
+
+            # named pipes are created in c++.
+            # they are created with mkfifo and then have to be opend by bothends.
             # therefore we need to wait here some time for c code to mk the pipe
             # c: mkfifo(fd_controls)
             # python: open(fd_controls)
@@ -201,7 +201,7 @@ def child_function():
             # c mkfifo(fd_states)
             # python: open(fd_states)
             time.sleep(1)
-            
+
             fd_states = os.open(FIFO_STATES, os.O_RDONLY)
 
             metadata = Metadata(logger, FIFO_STATES, FIFO_CONTROLS, fd_states, fd_controls)
@@ -213,18 +213,18 @@ def child_function():
 
 
     def clean_up(metadata: Metadata) -> None:
-        try: 
+        try:
             os.close(metadata.fd_controls)
             os.close(metadata.fd_states)
             os.unlink(FIFO_CONTROLS)
             logger.log("successfully closed pipes!")
-        except Exception as e: 
+        except Exception as e:
             logger.log(f"problem cleaning up: {e}")
-            
+
 
 
     def step(communicator, agent: Q_Agent) -> int:
-        
+
         if LOGGING:
             return step_verbose(communicator, agent)
         else:
@@ -236,37 +236,37 @@ def child_function():
         status = parse_ending_message(received_game_state)
         logger.log(f"status after parse ending message: {status}")
         if status: return status
-        
+
         state = parse_state(received_game_state, game.current_piece_count)
         logger.log(f"parsed state: {state}")
         time.sleep(SLEEPTIME)
         action, is_expert_move = agent.epsilon_greedy_policy(state)
         perform_action(action, communicator)
-        
+
         current_lines_cleared = state.lines_cleared
-        
-        
+
+
         # new state
         received_game_state = communicator.receive_from_pipe()
         logger.log(f"received_game_state2: {received_game_state}")
         status = parse_ending_message(received_game_state)
         logger.log(f"status after parse ending message2: {status}")
         if status: return status
-        
+
         game.current_piece_count +=1        # piece count increases only here
-        
+
         next_state = parse_state(received_game_state, game.current_piece_count)
         logger.log(f"parsed next state: {next_state}")
         communicator.send_placeholder_action()
-        
+
         if next_state.lines_cleared - current_lines_cleared > 0:
             next_state.immedeate_lines_cleared = next_state.lines_cleared - current_lines_cleared
-        else: 
+        else:
             next_state.immedeate_lines_cleared = 0
-        
+
         reward = calculate_reward(next_state)
         game.current_rewards.append(reward)         # add reward for mean reward calculation
-        
+
         logger.log(f"reward: {reward}\n")
         agent.train(state, action, next_state, reward, is_expert_move=is_expert_move)
         return 0
@@ -276,34 +276,34 @@ def child_function():
         received_game_state = communicator.receive_from_pipe()
         status = parse_ending_message(received_game_state)
         if status: return status
-        
+
         state = parse_state(received_game_state, game.current_piece_count)
         time.sleep(SLEEPTIME)
         action, is_expert_move = agent.epsilon_greedy_policy(state)
         perform_action(action, communicator)
 
         current_lines_cleared = state.lines_cleared
-        
+
         # Next state
         received_game_state = communicator.receive_from_pipe()
         status = parse_ending_message(received_game_state)
         if status: return status
-        
+
         game.current_piece_count +=1        # piece count increases only here
-        
+
         next_state = parse_state(received_game_state, game.current_piece_count)
         #logger.log(f"next_state::\n{next_state.game_board}")
         communicator.send_placeholder_action()
-    
+
         if next_state.lines_cleared - current_lines_cleared > 0:
             next_state.immedeate_lines_cleared = next_state.lines_cleared - current_lines_cleared
 
-        else: 
+        else:
             next_state.immedeate_lines_cleared = 0
-        
+
         reward = calculate_reward(next_state)
         game.current_rewards.append(reward)         # add reward for mean reward calculation
-        
+
         agent.train(state, action, next_state, reward, is_expert_move=is_expert_move)
         return 0
 
@@ -323,35 +323,35 @@ def child_function():
         logger.log("started new round")
         if LOGGING:
             logger.log("entering play_one_round")
-            
+
         return_value = 0
         while True:
             val = step(communicator, agent=agent)
             if val == 1:
                 return_value = 1
                 break
-            elif val == 2: 
+            elif val == 2:
                 if LOGGING:
                     logger.log("one round is finished")
-                    
+
                 return_value = 2
                 break
-            
+
             #game.current_piece_count += 1
-        
+
         current_lines_cleared = game.lines_cleared_current_epoch
         game.update_after_epoch()
         game.set_epsilon(agent.get_epsilon())
         game.increase_epoch()
-        
+
         elapsed_time = game.end_time_measurement()
         current_avg_reward = game.mean_rewards[-1]
-        
+
         logger.log(game.print_with_stats(
-            current_lines_cleared=current_lines_cleared, 
-            elapsed_time=elapsed_time, 
+            current_lines_cleared=current_lines_cleared,
+            elapsed_time=elapsed_time,
             avg_reward=current_avg_reward,
-            memory_len=len(agent.memory), 
+            memory_len=len(agent.memory),
             expert_memory_len=len(agent.expert_memory)
             ))
         if LOGGING:
@@ -377,7 +377,7 @@ def child_function():
         if LOGGING:
             logger.log(f"action space: {action_space}")
             logger.log(ACTIONS)
-        
+
         logger.log(f"action space: {action_space}")
         logger.log(ACTIONS)
         return action_space
@@ -389,19 +389,19 @@ def child_function():
         """
         import plotly.graph_objects as go
         #TODO: maybe do this in with moving average
-        
+
         # MAs
         def moving_average(arr, window=3):
             import pandas as pd
             series = pd.Series(arr)
             return series.rolling(window=window, min_periods=1, center=True).mean()
-        
+
         lines_cleared_array = moving_average(lines_cleared_array, window=MOVING_AVG_WINDOW_SIZE)
         new_mean_rewards        = moving_average(mean_rewards, window=MOVING_AVG_WINDOW_SIZE)
         logger.log(f"difference of lengths: {len(new_mean_rewards)} vs {len(mean_rewards)}")
-        
+
         fig = go.Figure()
-        
+
         # add lines cleared trace
         fig.add_trace(
             go.Scatter(
@@ -411,7 +411,7 @@ def child_function():
                 line=dict(color='blue')
             )
         )
-        
+
         # Add mean rewards trace with secondary y-axis
         fig.add_trace(
             go.Scatter(
@@ -422,7 +422,7 @@ def child_function():
                 yaxis="y2"
             )
         )
-        
+
         # for mean reward
         fig.update_layout(
             title="Training Progress per Epoch",
@@ -440,10 +440,10 @@ def child_function():
                 x=0.01
             )
         )
-        
-        fig.write_html(os.path.join(RES_DIR, "training_progress.html"))  
-        
-    try: 
+
+        fig.write_html(os.path.join(RES_DIR, "training_progress.html"))
+
+    try:
         num_actions = len(ACTIONS)
         board_shape = (28,14)
         from q_agent import Agent
@@ -466,21 +466,21 @@ def child_function():
             epsilon=EPSILON,
             epsilon_decay=EPSILON_DECAY,
             q_table={},
-            actions=ACTIONS, 
-            action_space_string=action_space, 
-            load_model=LOAD_MODEL, 
-            num_actions=num_actions, 
+            actions=ACTIONS,
+            action_space_string=action_space,
+            load_model=LOAD_MODEL,
+            num_actions=num_actions,
             board_shape=board_shape
         )
         while True:
             game_state = play_one_round(communicator, agent)
-            
+
             # save visualisations
             if current_iteration % PLOT_COUNTER == 0:
                 plot_lines_cleared(game.lines_cleared_array, game.mean_rewards)
-                
-            
-            if game_state == 1: 
+
+
+            if game_state == 1:
                 break
             elif game_state == 2:
                 current_iteration -= 1
@@ -488,8 +488,8 @@ def child_function():
         clean_up(meta)
         meta.logger.log("successfully reached end!")
         exit(0)
-    except Exception as e: 
+    except Exception as e:
         error_trace = traceback.format_exc()
-        
+
         logger.log(f"Error occurred: {str(e)}\n{error_trace}")
         raise e

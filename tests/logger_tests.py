@@ -13,11 +13,11 @@ from simpleLogger import SimpleLogger
 
 
 
-def logger_test(n: int): 
+def logger_test(n: int):
 
     logger = SimpleLogger()
 
-    for i in range(n): 
+    for i in range(n):
         logger.log(f"{i}'s log message")
 
 

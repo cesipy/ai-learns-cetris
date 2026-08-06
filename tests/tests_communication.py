@@ -44,7 +44,7 @@ def test_receive_from_pipe(communicator, tmp_path):
     fifo_states_name = str(tmp_path / "fifo_states")
     fd_states = os.open(fifo_states_name, os.O_RDWR | os.O_NONBLOCK)
 
-    # write a message 
+    # write a message
     os.write(fd_states, message.encode('utf-8'))
 
     # read from the pipe and check if the received message is correct

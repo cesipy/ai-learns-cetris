@@ -28,4 +28,4 @@ in each iteration in `main_loop` :
 ### fixing attributes
 
 - there are 14 cols in a row
-- 
+-

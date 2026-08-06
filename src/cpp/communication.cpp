@@ -29,7 +29,7 @@ void calculate_holes(Game* g)
 {
     int number_holes = 0;
 
-    for (int col=0; col < 15; col++)       
+    for (int col=0; col < 15; col++)
     {
         bool encountered_fixed_piece = false;
 
@@ -119,7 +119,7 @@ void update_state(Game* g)
     offset += snprintf(buffer+offset, remaining, "%d,", g->middle_coordinate.col);
     remaining = sizeof(buffer) - offset;
 
-    
+
 
     if (remaining <= 0) {
         Logger("Buffer overflow in update_state");
@@ -136,7 +136,7 @@ void update_state(Game* g)
                 cell = '1';
             else if (g->game_board[i][j].falling_piece)
                 cell = '2';
-            
+
             buffer[offset++] = cell;
             remaining--;
         }
@@ -199,10 +199,10 @@ void communicate(Game* g)
     //Logger(state_string);
     // save control struct
     receive_message(g);
-    
+
     //TODO: problem is here, when another episode starts, the message gets not received and is stuck waiting.
 
-    
+
 
 }
 
@@ -222,7 +222,7 @@ const int setup_named_pipe(const char* name, mode_t permission, int mode)
     {
         fprintf(stderr, "error @ opening fifo");
         Logger("error @ opening fifo");
-       
+
         exit(EXIT_FAILURE);
     }
 
@@ -250,9 +250,9 @@ void receive_message(Game* g)
         // null-terminate the received data to make it a string
         buffer[bytesRead] = '\0';
     }
-    else if (bytesRead == 0) { 
+    else if (bytesRead == 0) {
         Logger("nothing read, just doing default 1,1");
-        
+
         const char* default_message = "0,0";
         strcpy(buffer, default_message);
 
@@ -264,7 +264,7 @@ void receive_message(Game* g)
         }
 
         // dont return, as this crashed the flow of the communication pipe
-        //return; 
+        //return;
         }
     else
     {
@@ -330,24 +330,24 @@ void parse_message(char* message, Control* control_message)
     // Check if both parts of the message exist
     if (!new_relative_position || !rotation_amount)
     {
-        Logger("Error parsing message - missing values. new_relative_position: " + 
+        Logger("Error parsing message - missing values. new_relative_position: " +
               std::string(new_relative_position ? new_relative_position : "NULL") +
-              ", rotation_amount: " + 
+              ", rotation_amount: " +
               std::string(rotation_amount ? rotation_amount : "NULL"));
         fprintf(stderr, "Error: incorrect structure of control struct - missing values\n");
         exit(EXIT_FAILURE);
     }
 
-    //Logger("Parsed message parts - new_relative_position: " + std::string(new_relative_position) + 
+    //Logger("Parsed message parts - new_relative_position: " + std::string(new_relative_position) +
      //      ", rotation_amount: " + std::string(rotation_amount));
 
     try {
         // Convert strings to integers with error checking
         control_message->new_position = std::stoi(new_relative_position);
         control_message->rotation_amount = std::stoi(rotation_amount);
-        
-        // Logger("Successfully converted to integers - new_position: " + 
-        //       std::to_string(control_message->new_position) + 
+
+        // Logger("Successfully converted to integers - new_position: " +
+        //       std::to_string(control_message->new_position) +
         //       ", rotation_amount: " + std::to_string(control_message->rotation_amount));
     }
     catch (const std::invalid_argument& e) {

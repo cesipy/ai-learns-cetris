@@ -1,11 +1,11 @@
-#!/bin/sh 
+#!/bin/sh
 
 LOGS_DEST_DIR="res/collected_logs"
 CONTAINER_LOGS_DIR="/app/logs"
 CONTAINER_PLOTS_DIR="/app/res"
 
 mkdir -p $LOGS_DEST_DIR
-# if there are any logs, delete them. 
+# if there are any logs, delete them.
 rm -rf $LOGS_DEST_DIR/*
 
 # Get all containers (including stopped ones)

@@ -17,7 +17,7 @@ class  Communicator:
 
     def receive_from_pipe(self):
         import select
-        rlist, _, _ = select.select([self.fd_states], [], [], COMMUNICATION_TIME_OUT) 
+        rlist, _, _ = select.select([self.fd_states], [], [], COMMUNICATION_TIME_OUT)
         if not rlist:
             raise TimeoutError("Read timeout")
         data = os.read(self.fd_states, 1024)
@@ -26,18 +26,18 @@ class  Communicator:
     #     """
     #     receive data (=states) from named pipe.
     #     named pipe name is `fifo_state`
-    #     the file descriptor for the named pipe is 
+    #     the file descriptor for the named pipe is
     #     defined in `metadata.fd_states`.
     #     """
     #     try:
     #         #time.sleep(1)
     #         #logger.log("reading from fifo_states")
     #         # read data from the FIFO
-    #         data = os.read(self.fd_states, 1024)  
+    #         data = os.read(self.fd_states, 1024)
 
     #         # log data
     #         #self.logger.log("data read from fifo_states: " + data.decode('utf-8'))
-            
+
     #         return data.decode('utf-8')  # Assuming data is in UTF-8 encoding
     #     except FileNotFoundError:
     #         logger.log(f"Error: {self.fifo_states_name} does not exist.")
@@ -61,7 +61,7 @@ class  Communicator:
 
         except FileNotFoundError:
             print(f"Error: {self.fifo_controls_name} does not exist.")
-            
+
         except Exception as e:
             print(f"Error while writing to {self.fifo_controls_name}: {e}")
 
@@ -70,15 +70,15 @@ class  Communicator:
         """
         establish connection.
         """
-        try: 
+        try:
             os.write(self.fd_controls, message.encode('utf-8'))
         except FileNotFoundError:
             print(f"Error: {self.fifo_controls_name} does not exist.")
-            
+
         except Exception as e:
             print(f"Error while writing to {self.fifo_controls_name}: {e}")
 
-    
+
     def send_placeholder_action(self):
         """
         sends a place holder message via named pipe. ("1,1" is sent)
@@ -90,6 +90,6 @@ class  Communicator:
 
         except FileNotFoundError:
             print(f"Error: {self.fifo_controls_name} does not exist.")
-            
+
         except Exception as e:
             print(f"Error while writing to {self.fifo_controls_name}: {e}")

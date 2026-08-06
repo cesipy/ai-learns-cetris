@@ -3,7 +3,7 @@ FROM python:3.11
 
 # Supposedly the various commands represent different layers,
 # => freq. changed files should be moved as far down as possible
-COPY requirements.txt . 
+COPY requirements.txt .
 RUN pip install -r requirements.txt
 
 # all the deps for keras and c tetris (like ncruses)
@@ -20,16 +20,16 @@ WORKDIR /app
 
 
 
-#RUN sudo apt update && sudo apt install -y 
+#RUN sudo apt update && sudo apt install -y
 
 # provisioning
 COPY src src
-RUN mkdir res 
+RUN mkdir res
 RUN mkdir logs
 RUN mkdir models
 COPY models models
 COPY res/precollected-memory/memory.pkl res/precollected-memory/memory.pkl
-# copy trained model to the docker container. 
+# copy trained model to the docker container.
 #COPY res/collected_logs/782b2eb93b11/models/model.pt models/model.pt
 WORKDIR /app/src
 RUN chmod +x running-script.sh

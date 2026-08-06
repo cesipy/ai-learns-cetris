@@ -16,19 +16,19 @@ class Game:
         self.end_game      = None
         self.lines_cleared_array = []
         self.mean_rewards        = []           # store mean rewards per epoch
-        self.current_rewards     = []           # store rewards for current epoch 
+        self.current_rewards     = []           # store rewards for current epoch
         self.current_piece_count = 0
-        
+
     def start_time_measurement(self):
         self.start_time = time.time()
-        
+
     def end_time_measurement(self) -> float:
         self.end_time = time.time()
         elapsed_time = self.end_time - self.start_time
-        
+
         self.start_time = 0
         self.end_time   = 0
-        
+
         return elapsed_time
 
     def increase_epoch(self):
@@ -41,7 +41,7 @@ class Game:
         """
         returns true, if counter reaches threshold, defined in `COUNTER_THRESH`
         """
-    
+
     def set_epoch(self, epoch):
         self.epoch = epoch
 
@@ -69,10 +69,10 @@ class Game:
         file_path = config.RES_DIR + "/saved_game.pkl"
         with open(file_path, 'rb') as f:
             obj:Game = pickle.load(f)
-        
+
         self.set_lines_cleared(obj.lines_cleared)
         self.set_epoch(obj.epoch)
-        
+
 
     def save_model(self):
         file_path = config.RES_DIR + "/saved_game.pkl"
@@ -94,16 +94,16 @@ class Game:
 
     """
         return string
-    
+
     def print_with_stats(
-        self, 
-        current_lines_cleared: int, 
-        elapsed_time:float, 
+        self,
+        current_lines_cleared: int,
+        elapsed_time:float,
         avg_reward: float,
-        memory_len: int, 
-        expert_memory_len: int, 
-        
-        ) -> str: 
+        memory_len: int,
+        expert_memory_len: int,
+
+        ) -> str:
         string:str = f"""
     -------------------------------------------------------------------------
 

@@ -24,10 +24,10 @@ int main (int argc, char* argv[])
     Logger("before setting up pipes");
     communication->fd_controls = setup_named_pipe(communication->fifo_control_name, (S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH), O_RDONLY);
     communication->fd_states = setup_named_pipe(communication->fifo_states_name, (S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH), O_WRONLY);
-    
+
     Logger("named pipes set up");
 
-    
+
 
     // small delay after setting up, because otherwise there is pa problem with python communication and it is stuck in a deadlock
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -38,7 +38,7 @@ int main (int argc, char* argv[])
 
     Logger("handshake finished, iterations: " + std::to_string(iterations));
 
-    
+
     while (iterations > 0) {
 
         Game* game = new Game;    // alloc memory
@@ -58,7 +58,7 @@ int main (int argc, char* argv[])
         delete game;
         Logger("game deleted");
 
-        
+
         // sleep for a bit after each game to let communication sync
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
         Logger("sleeped for 100 milliseconds");
@@ -88,7 +88,7 @@ int main (int argc, char* argv[])
     clean_up_named_pipes(communication);
     delete communication;
     endwin();
-   
+
     return EXIT_SUCCESS;
 }
 

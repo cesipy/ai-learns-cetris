@@ -91,7 +91,7 @@ typedef struct {
     int fd_controls;    // communicates game control structs. (= new position, etc)
     const char* fifo_states_name;
     const char* fifo_control_name;
-} Communication; 
+} Communication;
 
 
 typedef struct {
