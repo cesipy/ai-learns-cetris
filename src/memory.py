@@ -23,16 +23,31 @@ class Memory():
         self.memory_list = []
         self.bias_recent = bias_recent
         self.bias_reward = bias_reward
+        # write cursor for the ring buffer, see add()
+        self._pos = 0
 
 
 
     def add(self, elem) -> None:
-        if len(self.memory_list) >= self.maxlen:
-            # remove the first element
-            self.memory_list = self.memory_list[1:].copy()
+        """Insert one transition in O(1).
+
+        This used to evict via `self.memory_list = self.memory_list[1:].copy()`,
+        i.e. two full copies of a 75000-element list on *every* environment step
+        once the buffer was full. Overwriting in place through a ring cursor keeps
+        `memory_list` a plain list, so random.sample() and indexing stay O(1) too.
+
+        Insertion order is no longer identical to list order once the buffer
+        wraps - the oldest entry lives at `_pos`. construct_probability_distr()
+        is the only thing that cares and compensates by rolling.
+        """
+        if len(self.memory_list) < self.maxlen:
             self.memory_list.append(elem)
+            self._pos = len(self.memory_list) % self.maxlen
         else:
-            self.memory_list.append(elem)
+            # tolerate maxlen being reassigned at runtime (imitation collector does this)
+            self._pos %= len(self.memory_list)
+            self.memory_list[self._pos] = elem
+            self._pos = (self._pos + 1) % self.maxlen
 
     def __len__(self,) -> int:
         return len(self.memory_list)
@@ -157,7 +172,86 @@ class Memory():
 
         #print(f"sum of prob: {sum(probs)}")
 
+        # probs is built in chronological order (oldest first). add() writes
+        # through a ring cursor, so once the buffer has wrapped the oldest entry
+        # sits at index _pos, not 0 - roll the distribution to match.
+        if len(self.memory_list) == self.maxlen and self._pos:
+            probs = list(np.roll(np.array(probs), self._pos))
+
         return probs
+
+    def save_compact(self, path: str) -> None:
+        """Snapshot the buffer as packed numpy arrays, for resuming a training run.
+
+        save_memory() pickles the raw float32 tensors, which for a full 75k buffer
+        is ~190MB and slow enough to stall the environment loop. Boards are binary
+        and piece types are one-hot, so both pack down to uint8; only the column
+        feature vectors need real floats.
+        """
+        n = len(self.memory_list)
+        if n == 0:
+            return
+
+        feature_size = 2 * BOARD_WIDTH + 5
+        boards  = np.zeros((n, 2, BOARD_HEIGHT, BOARD_WIDTH), dtype=np.uint8)
+        pieces  = np.zeros((n, 2), dtype=np.uint8)
+        feats   = np.zeros((n, 2, feature_size), dtype=np.float32)
+        actions = np.zeros(n, dtype=np.int16)
+        rewards = np.zeros(n, dtype=np.float32)
+
+        for i, ((s_board, s_piece, s_feat), action, reward,
+                (n_board, n_piece, n_feat)) in enumerate(self.memory_list):
+            boards[i, 0] = s_board.detach().cpu().numpy().astype(np.uint8)
+            boards[i, 1] = n_board.detach().cpu().numpy().astype(np.uint8)
+            pieces[i, 0] = int(torch.argmax(s_piece).item())
+            pieces[i, 1] = int(torch.argmax(n_piece).item())
+            feats[i, 0]  = s_feat.detach().cpu().numpy().reshape(-1)
+            feats[i, 1]  = n_feat.detach().cpu().numpy().reshape(-1)
+            actions[i] = action
+            rewards[i] = reward
+
+        directory = os.path.dirname(path)
+        if directory and not os.path.exists(directory):
+            os.makedirs(directory, exist_ok=True)
+
+        # write-then-rename: a crash mid-save must not leave a truncated snapshot
+        tmp = f"{path}.tmp.npz"
+        np.savez_compressed(tmp, boards=boards, pieces=pieces, feats=feats,
+                            actions=actions, rewards=rewards,
+                            maxlen=self.maxlen, pos=self._pos)
+        os.replace(tmp, path)
+
+    def load_compact(self, path: str) -> None:
+        """Restore a buffer written by save_compact()."""
+        data = np.load(path)
+        boards, pieces, feats = data["boards"], data["pieces"], data["feats"]
+        actions, rewards = data["actions"], data["rewards"]
+        self.maxlen = int(data["maxlen"])
+        self._pos   = int(data["pos"])
+
+        self.memory_list = []
+        for i in range(len(actions)):
+            state_piece = np.zeros(NUMBER_OF_PIECES, dtype=np.float32)
+            state_piece[pieces[i, 0]] = 1.0
+            next_piece = np.zeros(NUMBER_OF_PIECES, dtype=np.float32)
+            next_piece[pieces[i, 1]] = 1.0
+
+            # kept on `device` to match what Agent.train() appends at runtime -
+            # torch.stack() in train_batch would fail on a mixed-device batch
+            self.memory_list.append((
+                (
+                    torch.from_numpy(boards[i, 0].astype(np.float32)).to(device),
+                    torch.from_numpy(state_piece).to(device),
+                    torch.from_numpy(feats[i, 0].copy()).to(device),
+                ),
+                int(actions[i]),
+                float(rewards[i]),
+                (
+                    torch.from_numpy(boards[i, 1].astype(np.float32)).to(device),
+                    torch.from_numpy(next_piece).to(device),
+                    torch.from_numpy(feats[i, 1].copy()).to(device),
+                ),
+            ))
 
     def save_memory(self, path: str) -> None:
         """

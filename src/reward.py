@@ -12,8 +12,7 @@ def calculate_reward(next_state: State):
         -0.51* next_state.height +
         -0.36* next_state.holes +
         -0.18* next_state.bumpiness +
-        0.76 * (next_state.immedeate_lines_cleared ** 2) * 200 +
-        next_state.piece_count
+        0.76 * (next_state.immedeate_lines_cleared ** 2) * 300
     )
 
     return reward/ 200.0

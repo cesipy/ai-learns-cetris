@@ -43,6 +43,21 @@ COUNTER       = 40000     #when to perform batch training, in running really lar
 EPOCHS        = 3   # how often to iterate over samples
 NUM_BATCHES   = 50  # when counter is reached, how many random batches are chosen from memory
 
+# training cadence - unused when only running a trained model, but q_agent
+# reads them unconditionally, so they have to be defined here too.
+TRAIN_EVERY         = 4
+UPDATES_PER_TRAIN   = 1
+MIN_MEMORY_TO_TRAIN = 5000
+TARGET_UPDATE_EVERY = 1000
+LOG_EVERY_N_UPDATES = 200
+
+# checkpointing / resume. RESUME is off here: running a trained model goes
+# through LOAD_MODEL + LOAD_EPSILON below, which forces the configured epsilon.
+CHECKPOINT_EVERY = 20000
+BUFFER_EVERY     = 0
+RESUME           = False
+RESUME_BUFFER    = False
+
 
 ACTIONS = list(range(-20, 24))   # represents left and rotate, left, nothing, right, right and rotate;
 

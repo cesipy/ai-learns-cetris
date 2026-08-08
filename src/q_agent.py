@@ -10,6 +10,8 @@ from nn_model import CNN, nn, DB_CNN
 from typing import Tuple, Optional
 import numpy as np
 import random
+import glob
+import re
 from collections import deque
 
 from simpleLogger import SimpleLogger
@@ -68,8 +70,9 @@ class Agent:
 
 
 
-        self.target_update_counter = 0
-        self.target_update_frequency = 3000
+        # counted in GRADIENT steps, not env transitions - see train_batch()
+        self.last_target_sync = 0
+        self.target_update_frequency = TARGET_UPDATE_EVERY
 
         self.counter_interlearning_imitation = 0
         self.counter_interlearning_imitation_target = 20
@@ -84,9 +87,14 @@ class Agent:
         self.avg_loss_window = 100  #how many batches to avg loss
 
         if load_model:
-            self._load_model()
-            self._load_target_model()
-            self.epsilon = LOAD_EPSILON     # only small expsilon here
+            # explicit load (running a trained model): force the configured epsilon
+            self.load_checkpoint()
+            self.epsilon = LOAD_EPSILON
+        elif RESUME:
+            # auto-resume a training run: keep the annealed epsilon and the step
+            # counters from the checkpoint, otherwise every restart silently
+            # re-randomises the network and rewinds exploration to epsilon=1.0.
+            self.load_checkpoint()
 
         # compile after loading or else normal code.
         torch.compile(self.model)
@@ -287,36 +295,23 @@ class Agent:
         #         logger.log(f"training on biased data!")
         #         self.train_batch(self.memory, explicit_bias=True)
 
-    def train_batch_(self, fraction=2):
-        if USE_REWARD_BIAS:
-            for i in range(NUM_BATCHES):
-                batch = self.memory.sample_with_reward_bias(k=BATCH_SIZE)
-                self.train_batch(batch=batch)
+    def train_updates(self):
+        """Run UPDATES_PER_TRAIN gradient steps, called every TRAIN_EVERY transitions.
 
-        elif USE_RECENCY_BIAS:
-            for i in range(NUM_BATCHES):
+        Replaces the old burst schedule (57 batches once per 12000 transitions).
+        The burst also mixed in 7 reward-biased batches per round; that sampler is
+        O(len(memory)) - it rescales every reward in the buffer and then calls
+        np.random.choice(replace=False, p=...) over 75000 entries - which is far
+        too costly at this cadence, and the ad-hoc bias is not a substitute for
+        proper prioritised replay. Uniform sampling only for now.
+        """
+        for _ in range(UPDATES_PER_TRAIN):
+            if USE_RECENCY_BIAS:
                 batch = self.memory.sample_with_recent_bias(k=BATCH_SIZE)
-                self.train_batch(batch=batch)
-
-
-        elif not USE_REWARD_BIAS and not USE_RECENCY_BIAS:
-            for i in range(NUM_BATCHES):
+            elif USE_REWARD_BIAS:
+                batch = self.memory.sample_with_reward_bias(k=BATCH_SIZE)
+            else:
                 batch = self.memory.sample_no_bias(k=BATCH_SIZE)
-                self.train_batch(batch=batch)
-
-            # do some biased training
-            logger.log("\n\ntraining on biased data!")
-            for j in range(7):
-                batch = self.memory.sample_with_reward_bias(k=BATCH_SIZE, temperature=1.0)
-                self.train_batch(batch=batch,)
-            return
-
-        else:
-            raise ValueError("Bias not correctly set in config.py")
-
-        # some unbiased training whenever bias is used
-        for i in range(NUM_BATCHES//fraction):
-            batch = self.memory.sample_no_bias(k=BATCH_SIZE)
             self.train_batch(batch=batch)
 
 
@@ -349,29 +344,26 @@ class Agent:
         if is_expert_move:
             self.expert_memory.add(((state_array, piece_type, state_column_features), norm_action, reward, (next_state_array, next_piece_type, next_state_column_features)))
 
-        if len(self.memory) >=12000 and self.counter % COUNTER == 0 :
-
-            if  (not ONLY_TRAINING) and  IMITATION_COLLECTOR:
-                # save list as pickle (checkpointing)
+        if (not ONLY_TRAINING) and IMITATION_COLLECTOR:
+            # collector mode never trains, it just snapshots the buffer now and then
+            if len(self.memory) >= MIN_MEMORY_TO_TRAIN and self.counter % CHECKPOINT_EVERY == 0:
                 logger.log(f"saving memory, current memory size: {len(self.memory)}")
                 self._save_memory(MEMORY_PATH)
 
-            else:
-                #self.train_independent_batches()       # compute single large batch, is then splitted. NO REPLACEMENT
-                self.train_batch_(fraction=2)           # compute small batches, replacement allowed
+        elif len(self.memory) >= MIN_MEMORY_TO_TRAIN and self.counter % TRAIN_EVERY == 0:
+            self.train_updates()
 
-
-
-        # sync the target and normal models.
-        self.target_update_counter += 1
-        if self.target_update_counter >= self.target_update_frequency:
-            self.target_model.load_state_dict(self.model.state_dict())
-            self.target_update_counter = 0
+        # NOTE: the target network is now synced on gradient steps inside
+        # train_batch(). Counting it in env transitions meant it re-synced right
+        # after each training burst, which removed most of its stabilising effect.
 
         self.counter += 1
         # checkpointing
-        if self.counter % COUNTER == 0:
-            self._save_model(suffix=self.counter)
+        if self.counter % CHECKPOINT_EVERY == 0:
+            self.save_checkpoint()                          # rolling, resumed from
+            self.save_checkpoint(suffix=self.counter)       # numbered snapshot
+        if BUFFER_EVERY and self.counter % BUFFER_EVERY == 0:
+            self.save_checkpoint(with_buffer=True)
 
 
     def epsilon_greedy_policy(self, state: State) -> Tuple[int, bool]:
@@ -445,12 +437,13 @@ class Agent:
         self.counter_epsilon += 1
         if self.counter_epsilon == EPSILON_COUNTER_EPOCH:
             if self.epsilon >= MIN_EPSILON:
+                # self.epsilon *= self.epsilon_decay
                 # only temp. really slow decay at first 12000
-                self.epsilon *= self.epsilon_decay
-                # if self.counter < 15000:
-                #     self.epsilon -= 0.000006        #12*0.000006 = 0.72
-                # else:
-                #     self.epsilon *= self.epsilon_decay
+                if self.counter < 35000:
+                    self.epsilon = 0.5
+                    #self.epsilon -= 0.0000006        #12*0.000006 = 0.72
+                else:
+                    self.epsilon *= self.epsilon_decay
             self.counter_epsilon = 0
 
         return return_val, is_expert_move
@@ -565,33 +558,120 @@ class Agent:
 
             self.step += 1
 
-            logger.log(f"Epoch {epoch+1}: Loss: {loss.item():.4f}, LR: {self.optimizer.param_groups[0]['lr']:.6f}")
-            with torch.no_grad():
-                q_values = current_qs.gather(1, actions.unsqueeze(1))
-                log_string = f"norm: {norm:.4f}, q_mean: {q_values.mean().item():.4f}, q_std: {q_values.std().item():.4f}, max_q: {q_values.max().item():.4f}, min_q: {q_values.min().item():.4f}, td_error: {(target_qs - q_values).abs().mean().item():.4f}"
-                logger.log(log_string)
+            # sync the target network on GRADIENT steps
+            if self.step - self.last_target_sync >= self.target_update_frequency:
+                self.target_model.load_state_dict(self.model.state_dict())
+                self.last_target_sync = self.step
+
+            # throttled: at a 0.25 replay ratio, logging every batch would grow
+            # the logs by roughly 50x versus the old burst schedule
+            if LOG_EVERY_N_UPDATES and self.step % LOG_EVERY_N_UPDATES == 0:
+                with torch.no_grad():
+                    # keep this 1-D: `q_values` was previously re-gathered without
+                    # the squeeze, so `target_qs - q_values` broadcast (B,) against
+                    # (B,1) into a (B,B) matrix and the logged td_error was the mean
+                    # of all pairwise differences rather than the TD error.
+                    q_taken = current_qs.gather(1, actions.unsqueeze(1)).squeeze(1)
+                    logger.log(
+                        f"update {self.step}: loss={loss.item():.4f}, "
+                        f"lr={self.optimizer.param_groups[0]['lr']:.6f}, norm={norm:.4f}, "
+                        f"q_mean={q_taken.mean().item():.4f}, q_std={q_taken.std().item():.4f}, "
+                        f"max_q={q_taken.max().item():.4f}, min_q={q_taken.min().item():.4f}, "
+                        f"td_error={(target_qs - q_taken).abs().mean().item():.4f}"
+                    )
 
 
 
-    def _save_model(self, suffix: Optional[str]=None):
+    # ---- checkpointing -----------------------------------------------------
+    # Checkpoints used to be *written* as f"{MODEL_NAME}-{suffix}.pt" but *read*
+    # back as f"{MODEL_NAME}.pt", so the two paths could never agree and setting
+    # LOAD_MODEL=True raised FileNotFoundError. Both directions now go through
+    # _checkpoint_path(), and the payload carries the full training state rather
+    # than just the weights.
+
+    @staticmethod
+    def _checkpoint_base() -> str:
+        """MODEL_NAME with a trailing '.pt' stripped, so the suffix is added once."""
+        return MODEL_NAME[:-3] if MODEL_NAME.endswith(".pt") else MODEL_NAME
+
+    def _checkpoint_path(self, suffix: Optional[str] = None) -> str:
+        base = self._checkpoint_base()
+        return f"{base}-latest.pt" if suffix is None else f"{base}-{suffix}.pt"
+
+    def _buffer_path(self) -> str:
+        return f"{self._checkpoint_base()}-replay.npz"
+
+    def save_checkpoint(self, suffix: Optional[str] = None, with_buffer: bool = False):
         checkpoint = {
-            'model_state_dict': self.model.state_dict(),
+            'model_state_dict':     self.model.state_dict(),
+            'target_state_dict':    self.target_model.state_dict(),
             'optimizer_state_dict': self.optimizer.state_dict(),
-            'epsilon': self.epsilon,
+            'epsilon':              self.epsilon,
+            'counter':              self.counter,            # env transitions seen
+            'step':                 self.step,               # gradient updates done
+            'last_target_sync':     self.last_target_sync,
         }
-        torch.save(checkpoint, f"{MODEL_NAME}-{suffix}.pt")
+        path = self._checkpoint_path(suffix)
+        directory = os.path.dirname(path)
+        if directory and not os.path.exists(directory):
+            os.makedirs(directory, exist_ok=True)
 
-    def _load_model(self):
-        checkpoint = torch.load(f"{MODEL_NAME}.pt", map_location=device)
+        # write-then-rename so a crash mid-save cannot truncate the checkpoint
+        tmp = f"{path}.tmp"
+        torch.save(checkpoint, tmp)
+        os.replace(tmp, path)
+
+        if with_buffer:
+            self.memory.save_compact(self._buffer_path())
+            logger.log(f"saved replay buffer ({len(self.memory)} transitions)")
+
+    def _find_resume_checkpoint(self) -> Optional[str]:
+        """Prefer '<base>-latest.pt', else the highest-numbered snapshot sharing
+        the same base so checkpoints from earlier runs still resume."""
+        latest = self._checkpoint_path()
+        if os.path.exists(latest):
+            return latest
+
+        best, best_step = None, -1
+        for path in glob.glob(f"{self._checkpoint_base()}*.pt"):
+            match = re.search(r"-(\d+)\.pt$", path)
+            if match and int(match.group(1)) > best_step:
+                best, best_step = path, int(match.group(1))
+        return best
+
+    def load_checkpoint(self) -> bool:
+        path = self._find_resume_checkpoint()
+        if path is None:
+            logger.log("no checkpoint found - starting from a freshly initialised network")
+            return False
+
+        checkpoint = torch.load(path, map_location=device)
         self.model.load_state_dict(checkpoint['model_state_dict'])
+        # checkpoints written before this change stored only the online weights
+        self.target_model.load_state_dict(
+            checkpoint.get('target_state_dict', checkpoint['model_state_dict']))
         self.optimizer.load_state_dict(checkpoint['optimizer_state_dict'])
-        self.epsilon = checkpoint['epsilon']
+        # A restored optimizer also restores the learning rate it was saved with,
+        # which would silently override LEARNING_RATE in config.py - so changing the
+        # LR would never take effect on a resumed run. Keep the moments, re-apply
+        # the configured rate. (When USE_LR_SCHEDULER is on, train_batch overwrites
+        # this every update anyway.)
+        for param_group in self.optimizer.param_groups:
+            param_group['lr'] = LEARNING_RATE
 
-    def _load_target_model(self):
-        checkpoint = torch.load(f"{MODEL_NAME}.pt", map_location=device)
-        self.target_model.load_state_dict(checkpoint['model_state_dict'])
-        self.optimizer.load_state_dict(checkpoint['optimizer_state_dict'])
-        self.epsilon = checkpoint['epsilon']
+        self.epsilon          = checkpoint.get('epsilon', LOAD_EPSILON)
+        self.counter          = checkpoint.get('counter', 0)
+        self.step             = checkpoint.get('step', 0)
+        self.last_target_sync = checkpoint.get('last_target_sync', self.step)
+
+        logger.log(f"resumed from {path}: env steps={self.counter}, "
+                   f"gradient steps={self.step}, epsilon={self.epsilon:.4f}")
+
+        if RESUME_BUFFER and os.path.exists(self._buffer_path()):
+            self.memory.load_compact(self._buffer_path())
+            logger.log(f"restored replay buffer: {len(self.memory)} transitions")
+
+        return True
 
 
 

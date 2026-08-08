@@ -34,14 +34,34 @@ DISCOUNT = 0.95
 EPSILON_COUNTER_EPOCH = 50
 MIN_EPSILON = 0.001
 
-LEARNING_RATE = 1e-5
+LEARNING_RATE = 1e-4
 MIN_LEARNING_RATE = 5e-6
 WARMUP_STEPS  = 700      # for LR scheduling
 MAX_STEPS     = 3000     # for lr scheduling
 BATCH_SIZE    =  128
-COUNTER       = 12000     #when to perform batch training, in running really large
+COUNTER       = 12000     # legacy: only used by the unused train_independent_batches() path
 EPOCHS        = 1   # how often to iterate over samples
 NUM_BATCHES   = 50  # when counter is reached, how many random batches are chosen from memory
+
+# --- training cadence -------------------------------------------------------
+# The replay ratio (gradient updates per environment transition) is
+# UPDATES_PER_TRAIN / TRAIN_EVERY. The old schedule was one burst of 57 batches
+# every COUNTER=12000 transitions => 0.005, roughly 50x below the ~0.25 that
+# standard DQN uses. Measured on a full day of training that came to ~1100
+# gradient steps total, which is why the Q-values collapsed to a near-constant
+# and the greedy policy degenerated to 2 of the 44 actions.
+TRAIN_EVERY         = 4      # env transitions between updates
+UPDATES_PER_TRAIN   = 1      # batches per update  -> replay ratio 0.25
+MIN_MEMORY_TO_TRAIN = 5000   # don't start until the buffer has this many samples
+TARGET_UPDATE_EVERY = 1000   # GRADIENT steps between target syncs (was counted in env steps)
+LOG_EVERY_N_UPDATES = 200    # throttle per-batch loss logging; at 0.25 replay ratio
+                             # logging every batch would grow the logs ~50x
+
+# --- checkpointing / resume -------------------------------------------------
+CHECKPOINT_EVERY = 20000     # env transitions between checkpoint writes
+BUFFER_EVERY     = 100000    # env transitions between replay-buffer snapshots (slower, ~60MB)
+RESUME           = True      # continue from <MODEL_NAME>-latest.pt if it exists
+RESUME_BUFFER    = True      # also restore the replay buffer on resume
 
 
 ACTIONS = list(range(-20, 24))   # represents left and rotate, left, nothing, right, right and rotate;
@@ -90,7 +110,11 @@ SIMPLE_CNN = True       # want to use the simple cnn => True
 ONLY_TRAINING = True           # only training, no pretraining with expert
 IMITATION_COLLECTOR = False
 
-USE_LR_SCHEDULER =True
+# The cosine schedule in utils.get_lr() is indexed by the cumulative gradient
+# step and clamps to MIN_LEARNING_RATE once it passes MAX_STEPS, so at the new
+# replay ratio it would bottom out within a few minutes and never recover.
+# Keep a flat LR until the run is actually converging.
+USE_LR_SCHEDULER = False
 
 # memory objs
 # max length for the memory objects
