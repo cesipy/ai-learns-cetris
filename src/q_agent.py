@@ -91,10 +91,21 @@ class Agent:
             self.load_checkpoint()
             self.epsilon = LOAD_EPSILON
         elif RESUME:
-            # auto-resume a training run: keep the annealed epsilon and the step
-            # counters from the checkpoint, otherwise every restart silently
-            # re-randomises the network and rewinds exploration to epsilon=1.0.
-            self.load_checkpoint()
+            # auto-resume a training run: keep the step counters from the
+            # checkpoint, otherwise every restart silently re-randomises the
+            # network and rewinds exploration to epsilon=1.0.
+            if self.load_checkpoint():
+                if RESUME_EPSILON is not None:
+                    # deliberate re-exploration on a warm-started network
+                    self.epsilon = RESUME_EPSILON
+                    logger.log(f"overriding resumed epsilon with RESUME_EPSILON={RESUME_EPSILON}")
+                elif self.epsilon < MIN_EPSILON:
+                    # a checkpoint annealed under an older, lower MIN_EPSILON would
+                    # otherwise stay stuck: the decay guard is `epsilon >= MIN_EPSILON`,
+                    # so it can never climb back to the floor on its own.
+                    logger.log(f"resumed epsilon {self.epsilon:.4f} is below MIN_EPSILON, "
+                               f"raising to {MIN_EPSILON}")
+                    self.epsilon = MIN_EPSILON
 
         # compile after loading or else normal code.
         torch.compile(self.model)
@@ -190,7 +201,9 @@ class Agent:
         actions = []
 
         # reward does not matter here. so i can save good memory once and then use it for different reward implementations^
-        for (state_game_board, state_piece_type, state_column_features), action, _, _ in batch:
+        # trailing *_ absorbs the terminal flag, so pre-collected memory pickles
+        # written before transitions carried one still load
+        for (state_game_board, state_piece_type, state_column_features), action, _, _, *_ in batch:
             states_game_board.append(state_game_board)
             piece_types.append(state_piece_type)
             if isinstance(state_column_features, np.ndarray):
@@ -317,7 +330,8 @@ class Agent:
 
 
 
-    def train(self, state: State, action, next_state: State, reward, is_expert_move: bool):
+    def train(self, state: State, action, next_state: State, reward, is_expert_move: bool,
+              done: bool = False):
         state_array, piece_type = state.convert_to_array()
         next_state_array, next_piece_type = next_state.convert_to_array()
 
@@ -336,13 +350,21 @@ class Agent:
         # action space has negative values -> just workaround for this
         norm_action = State.normalize_action(action)
 
-        #self.memory.append(((state_array, piece_type), norm_action, reward, (next_state_array, next_piece_type)))
-        self.memory.add(((state_array, piece_type, state_column_features), norm_action, reward, (next_state_array, next_piece_type, next_state_column_features)))
+        # transitions carry a terminal flag so train_batch can stop bootstrapping
+        # through game over - see the (1 - dones) mask there
+        transition = (
+            (state_array, piece_type, state_column_features),
+            norm_action,
+            reward,
+            (next_state_array, next_piece_type, next_state_column_features),
+            float(done),
+        )
+        self.memory.add(transition)
 
         # if the current state, action, reward pair is computed by the greedy expert
         # => store in separate expert memory.
         if is_expert_move:
-            self.expert_memory.add(((state_array, piece_type, state_column_features), norm_action, reward, (next_state_array, next_piece_type, next_state_column_features)))
+            self.expert_memory.add(transition)
 
         if (not ONLY_TRAINING) and IMITATION_COLLECTOR:
             # collector mode never trains, it just snapshots the buffer now and then
@@ -490,10 +512,11 @@ class Agent:
         next_piece_types = []
         actions = []
         rewards = []
+        dones = []
         states_column_features = []
         next_states_column_features = []
 
-        for (state_game_board, state_piece_type, state_column_features), action, reward,(next_state_game_board, next_state_piece_type, next_state_column_features) in batch:
+        for (state_game_board, state_piece_type, state_column_features), action, reward,(next_state_game_board, next_state_piece_type, next_state_column_features), done in batch:
             states_game_board.append(state_game_board)
             piece_types.append(state_piece_type)
             states_column_features.append(state_column_features)
@@ -503,6 +526,7 @@ class Agent:
             next_states_column_features.append(next_state_column_features)
             actions.append(action)
             rewards.append(reward)
+            dones.append(done)
 
         states_game_board = torch.stack(states_game_board).to(device)
         piece_types = torch.stack(piece_types).to(device)
@@ -514,6 +538,7 @@ class Agent:
 
         actions = torch.tensor(actions, dtype=torch.long).to(device)
         rewards = torch.tensor(rewards, dtype=torch.float).to(device)
+        dones   = torch.tensor(dones,   dtype=torch.float).to(device)
 
         for epoch in range(EPOCHS):
             current_qs = self.model(
@@ -541,7 +566,12 @@ class Agent:
                 )
                 max_next_q = next_qs_target.gather(1, best_next_actions.unsqueeze(1)).squeeze(1)
 
-                target_qs = rewards + (self.discount_factor * max_next_q)
+                # Mask the bootstrap on terminal transitions. Without this the
+                # target for a game-over move was r + gamma*max_a Q(topped-out
+                # board, a), i.e. the agent was told the game carried on from a
+                # board where it had already lost, and the death penalty never
+                # propagated back to the move that caused it.
+                target_qs = rewards + (self.discount_factor * max_next_q * (1.0 - dones))
 
             q_values = current_qs.gather(1, actions.unsqueeze(1)).squeeze(1)
 

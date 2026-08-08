@@ -57,6 +57,7 @@ CHECKPOINT_EVERY = 20000
 BUFFER_EVERY     = 0
 RESUME           = False
 RESUME_BUFFER    = False
+RESUME_EPSILON   = None
 
 
 ACTIONS = list(range(-20, 24))   # represents left and rotate, left, nothing, right, right and rotate;

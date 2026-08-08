@@ -1,5 +1,5 @@
 from config import *
-from reward import calculate_reward, calculate_reward_tetris_expert
+from reward import evaluate_placement, calculate_reward_tetris_expert
 from state import State
 from simpleLogger import SimpleLogger
 
@@ -126,7 +126,9 @@ class TetrisExpert:
             #currently not available
 
             #reward = calculate_reward_tetris_expert(next_state=next_state)
-            reward = calculate_reward(next_state)
+            # one-ply board score, NOT the learner's per-step reward - those are
+            # two different things and now have two different functions
+            reward = evaluate_placement(next_state)
             # if LOGGING:
             #     logger.log(f"action: {action}, reward: {reward}, bumpiness: {next_state.bumpiness}")
             rewards.append((action, reward))

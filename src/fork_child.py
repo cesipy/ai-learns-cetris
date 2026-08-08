@@ -251,7 +251,15 @@ def child_function():
         logger.log(f"received_game_state2: {received_game_state}")
         status = parse_ending_message(received_game_state)
         logger.log(f"status after parse ending message2: {status}")
-        if status: return status
+        if status:
+            # see step_minimal: the fatal transition has to be stored here, it is
+            # the only place the agent ever learns that a move ended the game
+            reward = calculate_reward(state, state, done=True)
+            game.current_rewards.append(reward)
+            logger.log(f"terminal reward: {reward}\n")
+            agent.train(state, action, state, reward,
+                        is_expert_move=is_expert_move, done=True)
+            return status
 
         game.current_piece_count +=1        # piece count increases only here
 
@@ -264,11 +272,14 @@ def child_function():
         else:
             next_state.immedeate_lines_cleared = 0
 
-        reward = calculate_reward(next_state)
+        done = next_state.is_state_game_over()
+
+        reward = calculate_reward(state, next_state, done)
         game.current_rewards.append(reward)         # add reward for mean reward calculation
 
         logger.log(f"reward: {reward}\n")
-        agent.train(state, action, next_state, reward, is_expert_move=is_expert_move)
+        agent.train(state, action, next_state, reward,
+                    is_expert_move=is_expert_move, done=done)
         return 0
 
     def step_minimal(communicator: Communicator, agent: Q_Agent) -> int:
@@ -287,7 +298,19 @@ def child_function():
         # Next state
         received_game_state = communicator.receive_from_pipe()
         status = parse_ending_message(received_game_state)
-        if status: return status
+        if status:
+            # The action just sent ended the game. Whether the topped-out board
+            # arrives here or as the first read of the next step() depends on the
+            # tick at which the piece locked - main_loop() sends one extra state
+            # after its loop exits (game.cpp), so the split is roughly 50/50 and
+            # the fatal transition used to be dropped whenever it landed here.
+            # Store it explicitly: `done` masks the bootstrap, so reusing `state`
+            # as the next state is harmless.
+            reward = calculate_reward(state, state, done=True)
+            game.current_rewards.append(reward)
+            agent.train(state, action, state, reward,
+                        is_expert_move=is_expert_move, done=True)
+            return status
 
         game.current_piece_count +=1        # piece count increases only here
 
@@ -301,10 +324,16 @@ def child_function():
         else:
             next_state.immedeate_lines_cleared = 0
 
-        reward = calculate_reward(next_state)
+        # the other half of the split: the terminal board arrives as an ordinary
+        # state and "game_end" only shows up on the next read, so detect top-out
+        # from the board itself rather than from the marker
+        done = next_state.is_state_game_over()
+
+        reward = calculate_reward(state, next_state, done)
         game.current_rewards.append(reward)         # add reward for mean reward calculation
 
-        agent.train(state, action, next_state, reward, is_expert_move=is_expert_move)
+        agent.train(state, action, next_state, reward,
+                    is_expert_move=is_expert_move, done=done)
         return 0
 
 

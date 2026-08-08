@@ -198,9 +198,10 @@ class Memory():
         feats   = np.zeros((n, 2, feature_size), dtype=np.float32)
         actions = np.zeros(n, dtype=np.int16)
         rewards = np.zeros(n, dtype=np.float32)
+        dones   = np.zeros(n, dtype=np.uint8)
 
         for i, ((s_board, s_piece, s_feat), action, reward,
-                (n_board, n_piece, n_feat)) in enumerate(self.memory_list):
+                (n_board, n_piece, n_feat), done) in enumerate(self.memory_list):
             boards[i, 0] = s_board.detach().cpu().numpy().astype(np.uint8)
             boards[i, 1] = n_board.detach().cpu().numpy().astype(np.uint8)
             pieces[i, 0] = int(torch.argmax(s_piece).item())
@@ -209,6 +210,7 @@ class Memory():
             feats[i, 1]  = n_feat.detach().cpu().numpy().reshape(-1)
             actions[i] = action
             rewards[i] = reward
+            dones[i]   = int(done)
 
         directory = os.path.dirname(path)
         if directory and not os.path.exists(directory):
@@ -217,7 +219,7 @@ class Memory():
         # write-then-rename: a crash mid-save must not leave a truncated snapshot
         tmp = f"{path}.tmp.npz"
         np.savez_compressed(tmp, boards=boards, pieces=pieces, feats=feats,
-                            actions=actions, rewards=rewards,
+                            actions=actions, rewards=rewards, dones=dones,
                             maxlen=self.maxlen, pos=self._pos)
         os.replace(tmp, path)
 
@@ -226,6 +228,8 @@ class Memory():
         data = np.load(path)
         boards, pieces, feats = data["boards"], data["pieces"], data["feats"]
         actions, rewards = data["actions"], data["rewards"]
+        # snapshots written before transitions carried a terminal flag
+        dones = data["dones"] if "dones" in data.files else np.zeros(len(actions), dtype=np.uint8)
         self.maxlen = int(data["maxlen"])
         self._pos   = int(data["pos"])
 
@@ -251,6 +255,7 @@ class Memory():
                     torch.from_numpy(next_piece).to(device),
                     torch.from_numpy(feats[i, 1].copy()).to(device),
                 ),
+                float(dones[i]),
             ))
 
     def save_memory(self, path: str) -> None:
@@ -265,7 +270,7 @@ class Memory():
         serializable_memory = []
 
         for experience in self.memory_list:
-            (state_array, piece_type, state_column_features), action, reward, (next_state_array, next_piece_type, next_state_column) = experience
+            (state_array, piece_type, state_column_features), action, reward, (next_state_array, next_piece_type, next_state_column), done = experience
 
             serializable_memory.append((
                 (
@@ -279,7 +284,8 @@ class Memory():
                     next_state_array.cpu().numpy() if torch.is_tensor(next_state_array) else next_state_array,
                     next_piece_type.cpu().numpy() if torch.is_tensor(next_piece_type) else next_piece_type,
                     next_state_column.cpu().numpy() if torch.is_tensor(next_state_column) else next_state_column
-                )
+                ),
+                done
             ))
 
         with open(path, 'wb') as f:
@@ -306,7 +312,9 @@ class Memory():
 
         self.memory_list = []
         for experience in data['memory_list']:
-            (state_array, piece_type, state_column_features), action, reward, (next_state_array, next_piece_type, next_state_column_features) = experience
+            # trailing *rest keeps pickles written before the terminal flag loadable
+            (state_array, piece_type, state_column_features), action, reward, (next_state_array, next_piece_type, next_state_column_features), *rest = experience
+            done = float(rest[0]) if rest else 0.0
 
             # Convert numpy arrays to tensors
             self.memory_list.append((
@@ -322,7 +330,7 @@ class Memory():
                     torch.from_numpy(next_piece_type).float() if isinstance(next_piece_type, np.ndarray) else next_piece_type,
                     torch.from_numpy(next_state_column_features).float() if isinstance(next_state_column_features, np.ndarray) else next_state_column_features
                 ),
-
+                done,
             ))
 
 # ----------------------------------------------

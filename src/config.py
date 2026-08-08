@@ -32,7 +32,11 @@ EPSILON_DECAY = 0.995
 EPSILON = 1.0
 DISCOUNT = 0.95
 EPSILON_COUNTER_EPOCH = 50
-MIN_EPSILON = 0.001
+# 0.001 meant the agent went effectively fully greedy long before the network was
+# trained, so it ran a near-constant-action policy with no exploration left to
+# recover with - lines cleared hit zero in every logged segment at exactly the
+# point epsilon reached its floor. Keep a real exploration floor.
+MIN_EPSILON = 0.05
 
 LEARNING_RATE = 1e-4
 MIN_LEARNING_RATE = 5e-6
@@ -59,9 +63,13 @@ LOG_EVERY_N_UPDATES = 200    # throttle per-batch loss logging; at 0.25 replay r
 
 # --- checkpointing / resume -------------------------------------------------
 CHECKPOINT_EVERY = 20000     # env transitions between checkpoint writes
-BUFFER_EVERY     = 100000    # env transitions between replay-buffer snapshots (slower, ~60MB)
+BUFFER_EVERY     = 100000    # env transitions between replay-buffer snapshots (slower, ~11MB)
 RESUME           = True      # continue from <MODEL_NAME>-latest.pt if it exists
 RESUME_BUFFER    = True      # also restore the replay buffer on resume
+# Epsilon to use after a resume. None keeps the annealed value from the
+# checkpoint (a true continuation); set a float to re-open exploration on an
+# already-trained network, e.g. after changing the reward or the architecture.
+RESUME_EPSILON   = None
 
 
 ACTIONS = list(range(-20, 24))   # represents left and rotate, left, nothing, right, right and rotate;
@@ -131,8 +139,15 @@ IMITATIO_LEARNING_BATCHES     = 130     # currently not used
 IMITATION_LEARNING_BATCH_SIZE = 64
 IMITATION_LEARNING_EPOCHS = 5
 
-# NOTE: in modelname remove .pt form model.pt - is automatically inserted.
-MODEL_NAME = "../models/trained_7_pieces_with_add_features-1.pt-195000.pt"  # where are models saved? (for e.g. checkpointing )
+# Base name for checkpoints - a trailing ".pt" is stripped and the suffix added
+# once, so "<base>-latest.pt" and "<base>-<step>.pt" are what land on disk.
+# Fresh base on purpose: the trained_7_pieces_* checkpoints were fitted against
+# the old absolute-board reward, whose Q-values live on a completely different
+# scale (~-0.5) than the shaped reward here (+/-5), so resuming one would start
+# training from a value function that is simply wrong. They are left untouched in
+# models/ - point MODEL_NAME back at one if you want to inspect it with
+# run_config.py.
+MODEL_NAME = "../models/dqn-7pieces-shaped"  # where are models saved? (for e.g. checkpointing )
 MEMORY_PATH = "../res/precollected-memory/memory.pkl"   # where to collect mem
 
 # placeholder for the pretraining. currently not used, as it would require real examles.

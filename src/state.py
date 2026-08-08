@@ -92,12 +92,19 @@ class State:
         return np.concatenate([column_holes, column_height, global_features])   # (2*board_width + 5,)
 
 
-    def is_state_game_over(self)-> bool:
-        for cell in self.game_board_copy[2]:
-            if cell == 1:
-                return True
+    def is_state_game_over(self) -> bool:
+        """True once a piece has locked inside the spawn zone.
 
-        return False
+        The C++ engine tops out when `highest_fixed_block >= BOARD_HEIGHT-1`
+        (check_game_state in tetris.cpp), i.e. when a block locks in raw row 0 or
+        1 - and those are rows 0 and 1 of the 28-row board that gets sent over the
+        pipe. This used to test row 2, which both missed real top-outs and fired
+        on boards that were still live (measured: the last board before "game_end"
+        has its topmost locked row at 1, 2 or 3 depending on the tick parity).
+
+        game_board_copy has the falling piece stripped, so only locked cells count.
+        """
+        return bool(np.any(self.game_board_copy[:2] == 1))
 
 
     def get_height_variance(self):
